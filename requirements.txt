@@ -1,0 +1,5 @@
+gym==0.26.2
+numpy<2
+Pillow>=10.0.0
+pygame>=2.5.2
+matplotlib

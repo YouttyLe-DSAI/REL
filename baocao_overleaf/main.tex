@@ -1,0 +1,403 @@
+%=====================================================================
+%  SCIENTIFIC REPORT - IEEE FORMAT (IEEEtran, two-column)
+%  Topic: Comparing Q-Learning and SARSA on CartPole-v1 and FrozenLake-v1
+%
+%  Compilation: works with BOTH pdfLaTeX AND XeLaTeX on Overleaf.
+%    - No need to change the compiler (engine auto-detected below).
+%    - Upload the  plots/  folder together (contains the referenced .png files).
+%=====================================================================
+\documentclass[conference]{IEEEtran}
+
+% ---- Font encoding: auto-select packages by engine ----
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[T1]{fontenc}
+  \usepackage[utf8]{inputenc}
+\else
+  \usepackage{fontspec}
+\fi
+
+% ---- Common packages ----
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage[hidelinks]{hyperref}
+
+% ---- Code block style (bash) ----
+\definecolor{codebg}{RGB}{245,245,245}
+\lstset{
+  language=bash,
+  backgroundcolor=\color{codebg},
+  basicstyle=\ttfamily\footnotesize,
+  breaklines=true,
+  frame=single,
+  rulecolor=\color{gray!40},
+  columns=fullflexible,
+  showstringspaces=false
+}
+
+\begin{document}
+
+% ------------------------- TITLE & AUTHOR -------------------------
+\title{Comparing Two Reinforcement Learning Algorithms:\\
+Q-Learning and SARSA on the CartPole-v1 and FrozenLake-v1 Environments}
+
+\author{\IEEEauthorblockN{Le Minh Tuan}
+\IEEEauthorblockA{Student ID: SE184475\\
+Faculty of Information Technology, \dots\ University\\
+Email: leminhtuan.ai.work@gmail.com}}
+
+\maketitle
+
+% ------------------------- ABSTRACT -------------------------
+\begin{abstract}
+This report studies and compares two classical table-based Reinforcement Learning (RL) algorithms: \textbf{Q-Learning} (off-policy) and \textbf{SARSA} (on-policy). We implement and evaluate both algorithms on two environments with different characteristics: (1) \textbf{CartPole-v1} --- an inverted-pendulum control problem with a continuous state space (requiring discretization), and (2) \textbf{FrozenLake-v1} --- a grid path-finding problem with a discrete state space and a sparse reward. The results show that Q-Learning tends to learn faster in the early phase, whereas SARSA yields a more stable learning curve and often achieves higher final performance. On a large map ($24\times24$), we show that the sparse reward causes the plain table-based method to fail completely ($0\%$), and we apply a distance-based reward-shaping technique to raise the performance to $\sim 90\%$. The study confirms the generality of the RL approach while clarifying its limitations and the corresponding solution when scaling up the problem.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Reinforcement learning, Q-learning, SARSA, off-policy, on-policy, epsilon-greedy, reward shaping, CartPole, FrozenLake.
+\end{IEEEkeywords}
+
+% ------------------------- 1. INTRODUCTION -------------------------
+\section{Introduction}
+\textbf{Reinforcement Learning} (RL) is a branch of Machine Learning in which an \emph{agent} learns to make decisions through trial-and-error interaction with an environment in order to maximize the cumulative reward. Unlike supervised learning, the agent is not told the correct action; it only receives a reward signal after each action.
+
+Two foundational algorithms based on the Temporal Difference (TD) method are Q-Learning \cite{watkins1992} and SARSA \cite{rummery1994}. The essential difference between them --- \emph{off-policy} versus \emph{on-policy} --- is the central subject of comparison in this report. The research objectives are: (i) to implement and compare the two algorithms on two different environments; (ii) to investigate the effect of the exploration parameter $\epsilon$; and (iii) to analyze the challenge of sparse rewards together with the reward-shaping technique.
+
+% ------------------------- 2. BACKGROUND -------------------------
+\section{Theoretical Background and Algorithms}
+
+\subsection{Markov Decision Process and the Bellman Equation}
+An RL problem is modeled as a Markov Decision Process (MDP) defined by the tuple $(\mathcal{S}, \mathcal{A}, P, R, \gamma)$: a state set $\mathcal{S}$, an action set $\mathcal{A}$, a transition function $P(s'\!\mid\! s,a)$, a reward function $R(s,a)$, and a discount factor $\gamma \in [0,1]$. A policy $\pi(a\!\mid\! s)$ maps states to a distribution over actions. The action-value function of $\pi$ is
+\begin{equation}
+Q^{\pi}(s,a) = \mathbb{E}_{\pi}\!\left[\textstyle\sum_{k=0}^{\infty} \gamma^{k} r_{t+k} \,\big|\, s_t=s,\, a_t=a\right].
+\end{equation}
+The learning target is the optimal value $Q^{*}=\max_{\pi}Q^{\pi}$, which satisfies the Bellman optimality equation
+\begin{equation}
+Q^{*}(s,a) = \mathbb{E}\!\left[\, r + \gamma \max_{a'} Q^{*}(s',a') \,\big|\, s,a\right].
+\label{eq:bellman}
+\end{equation}
+Q-Learning and SARSA are both \emph{model-free} methods that approximate \eqref{eq:bellman} from sampled transitions, without knowing $P$ or $R$.
+
+\subsection{Temporal-Difference Learning}
+Temporal-Difference (TD) learning updates each estimate from other estimates (\emph{bootstrapping}), without waiting for the end of an episode. After a transition $(s,a,r,s')$ the estimate is corrected by the \emph{TD error}
+\begin{equation}
+\delta = \underbrace{r + \gamma\,\hat{Q}(s',a')}_{\text{TD target}} - Q(s,a),
+\end{equation}
+and updated as $Q(s,a) \leftarrow Q(s,a) + \alpha\,\delta$, with learning rate $\alpha$. \textbf{The two algorithms differ only in how the bootstrap term $\hat{Q}(s',a')$ is formed}, as detailed next.
+
+\subsection{Q-Learning: Off-policy TD Control}
+Q-Learning forms the TD target using the \emph{greedy} action of the next state:
+\begin{equation}
+Q(s,a) \leftarrow Q(s,a) + \alpha \big[\, r + \gamma \max_{a'} Q(s',a') - Q(s,a) \,\big].
+\end{equation}
+The target uses $\max_{a'}$ (a greedy \emph{target policy}) while the agent explores with an $\epsilon$-greedy \emph{behavior policy}. This mismatch makes Q-Learning \emph{off-policy}: it approximates $Q^{*}$ directly, regardless of how the data is collected (Algorithm~\ref{alg:qlearning}).
+
+\begin{algorithm}[!t]
+\caption{Q-Learning (off-policy TD control)}
+\label{alg:qlearning}
+\begin{algorithmic}[1]
+\State Initialize $Q(s,a)\gets 0$ for all $s,a$
+\For{each episode}
+  \State observe initial state $s$
+  \While{$s$ not terminal}
+    \State choose $a$ from $s$ via $\epsilon$-greedy on $Q$ \Comment{behavior}
+    \State take $a$; observe reward $r$, next state $s'$
+    \State $\delta \gets r + \gamma\max_{a'}Q(s',a') - Q(s,a)$ \Comment{greedy target}
+    \State $Q(s,a)\gets Q(s,a)+\alpha\,\delta$
+    \State $s \gets s'$
+  \EndWhile
+  \State $\epsilon \gets \max(\epsilon_{\min},\,\lambda\epsilon)$ \Comment{epsilon decay}
+\EndFor
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{SARSA: On-policy TD Control}
+SARSA forms the TD target with the action $a'$ that is \emph{actually chosen} next by the current $\epsilon$-greedy policy:
+\begin{equation}
+Q(s,a) \leftarrow Q(s,a) + \alpha \big[\, r + \gamma\, Q(s',a') - Q(s,a) \,\big],
+\end{equation}
+with $a' \sim \epsilon\text{-greedy}(s')$; the name comes from the tuple $(s,a,r,s',a')$. Here the target policy \emph{equals} the behavior policy, so SARSA is \emph{on-policy}: it evaluates and improves the very policy it uses to act, thereby accounting for the cost of exploratory (risky) moves. In Algorithm~\ref{alg:sarsa}, $a'$ is sampled \emph{before} the update --- the key contrast with Algorithm~\ref{alg:qlearning}.
+
+\begin{algorithm}[!t]
+\caption{SARSA (on-policy TD control)}
+\label{alg:sarsa}
+\begin{algorithmic}[1]
+\State Initialize $Q(s,a)\gets 0$ for all $s,a$
+\For{each episode}
+  \State observe $s$; choose $a$ via $\epsilon$-greedy on $Q$
+  \While{$s$ not terminal}
+    \State take $a$; observe reward $r$, next state $s'$
+    \State choose $a'$ from $s'$ via $\epsilon$-greedy on $Q$ \Comment{on-policy}
+    \State $\delta \gets r + \gamma\,Q(s',a') - Q(s,a)$
+    \State $Q(s,a)\gets Q(s,a)+\alpha\,\delta$
+    \State $s \gets s'$;\ \ $a \gets a'$
+  \EndWhile
+  \State $\epsilon \gets \max(\epsilon_{\min},\,\lambda\epsilon)$
+\EndFor
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Off-policy vs On-policy: Direct Comparison}
+Table~\ref{tab:offon} contrasts the two. The single change --- the bootstrap action --- has a large practical effect: Q-Learning optimizes the greedy policy (aggressive), whereas SARSA also accounts for exploration (conservative). The gap is largest in stochastic environments, where a purely greedy target under-estimates the danger of exploratory or accidental slips.
+
+\begin{table}[!t]
+\centering
+\caption{Off-policy (Q-Learning) vs on-policy (SARSA).}
+\label{tab:offon}
+\begin{tabular}{lll}
+\toprule
+\textbf{Aspect} & \textbf{Q-Learning} & \textbf{SARSA} \\
+\midrule
+Behavior policy & $\epsilon$-greedy & $\epsilon$-greedy \\
+Target policy   & greedy & $\epsilon$-greedy \\
+Bootstrap term  & $\max_{a'}Q(s',a')$ & $Q(s',a')$ \\
+Type            & off-policy & on-policy \\
+Tendency        & aggressive & conservative \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Convergence Conditions}
+Both are stochastic-approximation schemes that converge to $Q^{*}$ with probability one, provided every state--action pair is visited infinitely often and the learning rate satisfies the Robbins--Monro conditions
+\begin{equation}
+\sum_{t=1}^{\infty}\alpha_t = \infty, \qquad \sum_{t=1}^{\infty}\alpha_t^{2} < \infty .
+\end{equation}
+Q-Learning converges to $Q^{*}$ under these conditions \cite{watkins1992}. SARSA converges to $Q^{*}$ under an additional \emph{GLIE} schedule (Greedy in the Limit with Infinite Exploration): $\epsilon\to 0$ while every action keeps being tried \cite{singh2000}. Our decay $\epsilon:1.0\!\to\!0.05$ approximates GLIE.
+
+\subsection{$\epsilon$-greedy Policy and Decay}
+To balance \textbf{exploration} and \textbf{exploitation}, the agent selects a random action with probability $\epsilon$ and the greedy action $\arg\max_a Q(s,a)$ with probability $1-\epsilon$. We apply epsilon decay: $\epsilon$ starts at $1.0$ and decreases toward $0.05$. If $\epsilon$ decays too quickly, the agent stops exploring before it can discover the reward --- a common cause of the learning process getting ``stuck'' at $0\%$.
+
+\subsection{State Space Discretization}
+CartPole has a 4-dimensional continuous state vector $[x, \dot{x}, \theta, \dot{\theta}]$. To use a $Q$ table, each dimension is split into $20$ bins, yielding a $Q$ table of size $20^4 \times 2$. In contrast, FrozenLake has an inherently discrete state space, so this step is not required.
+
+\subsection{Potential-Based Reward Shaping}
+In a sparse-reward environment with a large state space, the agent almost never reaches the reward by chance. We add a shaping term derived from a potential $\Phi:\mathcal{S}\to\mathbb{R}$:
+\begin{equation}
+F(s,s') = \gamma\,\Phi(s') - \Phi(s), \qquad r' = r + F(s,s').
+\end{equation}
+\emph{Theorem (Ng et al.~\cite{ng1999}).} For any potential $\Phi$, every optimal policy of the shaped MDP $M'=(\mathcal{S},\mathcal{A},P,R+F,\gamma)$ is optimal in the original $M$, and vice versa. Hence potential-based shaping accelerates learning \emph{without} altering the optimal policy. We set $\Phi(s) = -\eta\,\mathrm{dist}(s,G)$ (with $\eta=0.06$ and $\mathrm{dist}$ the Manhattan distance to the goal), so that each step toward the goal earns a small positive shaped reward --- a distance ``compass'' that makes the $24\times24$ map learnable.
+
+% ------------------------- 3. ENVIRONMENTS -------------------------
+\section{Experimental Environments}
+
+\subsection{CartPole-v1}
+A pole is attached by a joint to a cart that moves horizontally; the agent applies a left/right force to keep the pole from falling. The state consists of 4 continuous values with 2 actions; each step that keeps the pole upright yields a reward of $+1$ (up to $500$).
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=0.75\linewidth]{plots/env_cartpole.png}
+\caption{The CartPole-v1 environment: the cart (black) moves horizontally to keep the pole upright.}
+\label{fig:cartpole}
+\end{figure}
+
+\subsection{FrozenLake-v1}
+The agent walks on an ice grid from the start cell $S$ to the goal cell $G$, avoiding the hole cells $H$. The state is discrete with 4 actions (Left, Down, Right, Up). The reward is sparse: $+1$ only upon reaching the goal, and $0$ otherwise. The \emph{slippery} mode adds stochasticity (the agent may slip off its intended direction).
+
+\begin{figure}[!t]
+\centering
+\includegraphics[width=0.62\linewidth]{plots/env_frozenlake_8x8.png}
+\caption{The FrozenLake environment ($8\times8$): the agent starts ($S$) at the top-left, the goal ($G$) is at the center, and the cracked-ice cells are holes ($H$).}
+\label{fig:frozenlake}
+\end{figure}
+
+% ------------------------- 4. SETUP -------------------------
+\section{Experimental Setup}
+\begin{table*}[!t]
+\centering
+\caption{Hyperparameters used in the experiments.}
+\label{tab:hyper}
+\begin{tabular}{ll}
+\toprule
+\textbf{Parameter} & \textbf{Value} \\
+\midrule
+Learning rate $\alpha$ & 0.1 (CartPole, small maps) --- 0.2 (map $24\times24$) \\
+Discount factor $\gamma$ & 0.995 (CartPole) / 0.99 (FrozenLake) \\
+Exploration parameter $\epsilon$ & 0.1 / 0.2 / 0.3 (CartPole); $1.0 \to 0.05$ (FrozenLake) \\
+Number of bins (discretization) & 20 (CartPole only) \\
+Training episodes & 2000 (CartPole); 10000--15000 (FrozenLake) \\
+Reward shaping & Off (small maps) --- On, coefficient 0.06 (map $24\times24$) \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+% ------------------------- 5. RESULTS -------------------------
+\section{Experimental Results}
+
+\subsection{CartPole-v1: Q-Learning and SARSA vs $\epsilon$}
+\begin{table*}[!t]
+\centering
+\caption{Performance on CartPole-v1 ($\alpha=0.1$, $\gamma=0.995$, 2000 episodes).}
+\label{tab:cartpole}
+\begin{tabular}{lcccc}
+\toprule
+\textbf{Algorithm} & $\boldsymbol{\epsilon}$ & \textbf{Max reward} & \textbf{Avg (last 100 eps)} & \textbf{Convergence episode} \\
+\midrule
+Q-Learning & 0.1 & 137.0 & 85.85  & --- \\
+SARSA      & 0.1 & 175.0 & 128.56 & 1821 \\
+Q-Learning & 0.2 & \textbf{500.0} & 127.06 & \textbf{1134} \\
+SARSA      & 0.2 & 332.0 & 101.72 & 1233 \\
+Q-Learning & 0.3 & 443.0 & 111.25 & 1312 \\
+SARSA      & 0.3 & 426.0 & 108.14 & 1300 \\
+\bottomrule
+\end{tabular}
+\end{table*}
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.85\textwidth]{plots/q_learning_vs_sarsa_epsilon_comparison.png}
+\caption{Comparison of Q-Learning and SARSA on CartPole across exploration levels $\epsilon$.}
+\label{fig:cp-eps}
+\end{figure*}
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=0.85\textwidth]{plots/all_configurations_comparison.png}
+\caption{Combined learning curves of all 6 configurations on CartPole.}
+\label{fig:cp-all}
+\end{figure*}
+
+Table~\ref{tab:cartpole} shows that $\epsilon = 0.2$ is the best balance point: Q-Learning reaches the maximum reward of $500$ and converges earliest (1134 episodes). When $\epsilon$ is too small (0.1), the agent easily gets stuck in a local optimum; when $\epsilon$ is too large (0.3), the learning process oscillates heavily.
+
+\subsection{FrozenLake: Easy Map ($8\times8$, non-slippery)}
+\begin{table}[!t]
+\centering
+\caption{Success rate on the $8\times8$ map (last 500 episodes).}
+\label{tab:fl8}
+\begin{tabular}{lc}
+\toprule
+\textbf{Algorithm} & \textbf{Success rate} \\
+\midrule
+Q-Learning & 97.0\% \\
+SARSA      & \textbf{100.0\%} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=\textwidth]{plots/compare_qlearning_vs_sarsa_custom_8x8.png}
+\caption{Comparison of Q-Learning and SARSA on the $8\times8$ map (goal at center).}
+\label{fig:fl8}
+\end{figure*}
+
+When running a demo with the learned policy, the agent wins $5/5$ episodes, each in exactly $8$ steps --- the shortest path, confirming convergence to the optimal policy.
+
+\subsection{FrozenLake: Slippery Map ($4\times4$)}
+\begin{table}[!t]
+\centering
+\caption{Success rate on the slippery $4\times4$ map.}
+\label{tab:fl4}
+\begin{tabular}{lc}
+\toprule
+\textbf{Algorithm} & \textbf{Success rate} \\
+\midrule
+Q-Learning & \textbf{52.6\%} \\
+SARSA      & 47.0\% \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=\textwidth]{plots/compare_qlearning_vs_sarsa_4x4.png}
+\caption{Comparison on the slippery map --- the off-policy/on-policy difference becomes clear.}
+\label{fig:fl4}
+\end{figure*}
+
+\subsection{FrozenLake: Large Map ($24\times24$) and Reward Shaping}
+This is the most important experiment. Plain Q-Learning (without shaping) on the $24\times24$ map (576 cells) gets stuck at $0.0\%$ for 30000 episodes --- the randomly exploring agent almost never finds the goal cell at the center, a direct consequence of the sparse reward over a large state space. When reward shaping is enabled (coefficient 0.06), both algorithms learn successfully (Table~\ref{tab:fl24}).
+
+\begin{table}[!t]
+\centering
+\caption{Success rate on the $24\times24$ map (with reward shaping).}
+\label{tab:fl24}
+\begin{tabular}{lc}
+\toprule
+\textbf{Algorithm} & \textbf{Final success rate} \\
+\midrule
+Q-Learning & 88.2\% \\
+SARSA      & \textbf{92.3\%} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=\textwidth]{plots/process_24x24.png}
+\caption{Learning process on $24\times24$: a long flat failure phase at $\sim 0\%$, then a ``breakthrough'' climb. The faint line is the raw data, the bold line is the trend. Q-Learning breaks through earlier ($\sim$ episode 5500), SARSA later ($\sim$ episode 8000) but reaches a higher peak.}
+\label{fig:process}
+\end{figure*}
+
+\begin{figure*}[!t]
+\centering
+\includegraphics[width=\textwidth]{plots/evolution_24x24.png}
+\caption{Evolution of the agent's path (greedy policy) across 6 training checkpoints. Initially the agent is ``stuck'' at the start, then gradually explores and finally finds the optimal 28-step path to the goal at the center.}
+\label{fig:evolution}
+\end{figure*}
+
+% ------------------------- 6. DISCUSSION -------------------------
+\section{Discussion}
+
+\subsection{Why Each Algorithm Fits Each Environment}
+The two environments stress fundamentally different aspects of a learning algorithm, which explains why the \emph{same} method behaves so differently on each. Three axes account for the gap.
+
+\textbf{(1) Reward density.} CartPole gives a \emph{dense} reward ($+1$ at every surviving step), so a learning signal is present at \emph{every} transition; the difficulty is representation, not discovery. FrozenLake gives a \emph{sparse} reward ($+1$ only at the goal), so the signal is rare and the difficulty is exploration. This is the primary reason tabular Q-Learning/SARSA ``just work'' on CartPole once discretized, yet fail on a large FrozenLake without shaping: the algorithms are identical --- only the availability of the learning signal differs. It is also why the $24\times24$ map stays at $0\%$ until reward shaping restores a dense gradient.
+
+\textbf{(2) State representation.} CartPole's continuous state must be discretized into 20 bins per dimension; this caps the achievable policy quality and causes aliasing (distinct physical states collapse into one cell). FrozenLake is natively discrete, so its $Q$ table is exact and lossless. Thus CartPole performance is bounded by \emph{discretization resolution}, whereas FrozenLake performance is bounded by \emph{exploration}.
+
+\textbf{(3) Stochasticity and risk.} CartPole dynamics are near-deterministic; the danger is a long-horizon balance failure. FrozenLake-slippery is stochastic: the executed action may differ from the intended one. This is exactly the regime where off/on-policy matters. Q-Learning learns the greedy-optimal path assuming perfect execution, which may run right next to holes; SARSA, being on-policy, folds the probability of an exploratory or accidental slip into its value estimate and prefers safer routes. On deterministic maps the two nearly coincide; the gap widens with stochasticity \cite{sutton2018}.
+
+\textbf{Conclusion of the fit.} On \textbf{CartPole}, where dense rewards reward fast, aggressive value propagation, Q-Learning (with moderate exploration $\epsilon=0.2$) reaches the maximum reward of $500$ and converges fastest --- it is the best-matched algorithm. On \textbf{FrozenLake}, the binding constraint is sparsity/exploration rather than the choice of update rule: both learn on small maps (SARSA equal-or-higher and smoother), while large maps expose the sparse-reward wall that only reward shaping removes. Under slippery dynamics the on-policy safety of SARSA becomes relevant, though on the small $4\times4$ map the two remain within noise of each other.
+
+\subsection{Key Observations}
+\begin{itemize}
+\item \textbf{Off-policy vs On-policy:} Q-Learning learns faster during the exploration phase (breaks through earlier on $24\times24$). SARSA is more stable and safer, and in several configurations achieves higher final performance ($100\%$ on $8\times8$; $92.3\%$ on $24\times24$).
+\item \textbf{Sparse rewards} are the core challenge, with difficulty increasing with map size. The $24\times24$ map necessarily requires reward shaping.
+\item \textbf{Reward shaping} turns the problem from ``infeasible'' ($0\%$) into ``solvable'' ($\sim 90\%$).
+\item \textbf{Layout sensitivity:} on large maps the result depends strongly on the specific hole layout (seed), not only on the hole density.
+\end{itemize}
+
+% ------------------------- 7. CONCLUSION -------------------------
+\section{Conclusion and Future Work}
+There is no ``absolute winner'': Q-Learning learns faster and more aggressively, while SARSA is more conservative and often more stable/higher at the final result. The experiments on both environments confirm that RL is a general method, while also clearly revealing its limitation (sparse rewards over large spaces) and the solution (reward shaping) when scaling up. Several natural extensions follow directly from the limitations observed here. \emph{Expected SARSA} replaces the single sampled bootstrap action by its expectation under the policy, $\sum_{a'}\pi(a'|s')Q(s',a')$, reducing variance and unifying the two update rules. \emph{Double Q-Learning} uses two value tables to counter the overestimation bias induced by the $\max$ operator. \emph{Deep Q-Networks} replace the tabular $Q$ with a neural network, eliminating discretization and scaling to high-dimensional (even pixel) inputs. Smarter exploration (UCB, Boltzmann, adaptive $\epsilon$-decay) targets the sparse-reward bottleneck directly. Finally, moving from value-based methods to \emph{policy-gradient} and \emph{actor--critic} methods learns the policy directly and handles continuous action spaces.
+
+% ------------------------- APPENDIX -------------------------
+\appendix
+\section*{Appendix: Reproduction Commands}
+\begin{lstlisting}
+cd RL && source ../.venv/bin/activate
+
+# 8x8 - compare Q-Learning vs SARSA (parallel)
+python frozenlake_compare.py --custom --size 8 \
+  --goal center --num_holes 16 --num_episodes 10000
+
+# 4x4 slippery
+python frozenlake_compare.py --slippery --num_episodes 20000
+
+# 24x24 - learning process + path evolution
+python frozenlake_evolution.py --size 24 \
+  --num_holes 45 --num_episodes 15000 --seed 1
+
+# Visual demo
+python frozenlake_qlearning.py --custom --size 24 \
+  --num_holes 45 --shaping_coef 0.06 --alpha 0.2 \
+  --seed 1 --num_episodes 15000 --demo
+\end{lstlisting}
+
+% ------------------------- REFERENCES -------------------------
+\begin{thebibliography}{9}
+\bibitem{sutton2018} R. S. Sutton and A. G. Barto, \emph{Reinforcement Learning: An Introduction}, 2nd ed. Cambridge, MA: MIT Press, 2018.
+\bibitem{watkins1992} C. J. C. H. Watkins and P. Dayan, ``Q-learning,'' \emph{Machine Learning}, vol. 8, no. 3--4, pp. 279--292, 1992.
+\bibitem{rummery1994} G. A. Rummery and M. Niranjan, ``On-line Q-learning using connectionist systems,'' Cambridge Univ., Tech. Rep. CUED/F-INFENG/TR 166, 1994.
+\bibitem{singh2000} S. Singh, T. Jaakkola, M. L. Littman, and C. Szepesv\'{a}ri, ``Convergence results for single-step on-policy reinforcement-learning algorithms,'' \emph{Machine Learning}, vol. 38, no. 3, pp. 287--308, 2000.
+\bibitem{ng1999} A. Y. Ng, D. Harada, and S. Russell, ``Policy invariance under reward transformations: Theory and application to reward shaping,'' in \emph{Proc. ICML}, 1999, pp. 278--287.
+\bibitem{gym2016} G. Brockman \emph{et al.}, ``OpenAI Gym,'' \emph{arXiv:1606.01540}, 2016.
+\end{thebibliography}
+
+\end{document}

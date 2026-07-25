@@ -1,0 +1,320 @@
+%=====================================================================
+%  SLIDE THUYET TRINH (Beamer) - Tieng Viet - Huong GIANG DAY
+%  De tai: So sanh Q-Learning va SARSA tren CartPole-v1 va FrozenLake-v1
+%
+%  Bien dich: khuyen nghi XeLaTeX (fontspec cho tieng Viet); pdfLaTeX cung chay.
+%  Upload kem thu muc plots/ khi dua len Overleaf.
+%=====================================================================
+\documentclass[aspectratio=169]{beamer}
+
+% ---- Ho tro tieng Viet: tu dong chon goi theo engine ----
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[utf8]{inputenc}
+  \usepackage[T5]{fontenc}
+\else
+  \usepackage{fontspec}
+\fi
+\usepackage[vietnamese]{babel}
+
+\usepackage{booktabs}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning}
+
+% ---- Giao dien ----
+\usetheme{Madrid}
+\usecolortheme{whale}
+\setbeamertemplate{navigation symbols}{}
+\setbeamercovered{transparent}
+
+% ---- Thong tin ----
+\title[Q-Learning vs SARSA]{Học tăng cường trong thực hành:\\So sánh Q-Learning và SARSA}
+\subtitle{Một bài học qua hai trò chơi CartPole và FrozenLake}
+\author[Lê Minh Tuấn]{Lê Minh Tuấn \\ \small MSSV: SE184475}
+\institute[]{Khoa Công nghệ Thông tin}
+\date{\today}
+
+\begin{document}
+
+% ------------------------- TRANG BIA -------------------------
+\begin{frame}[plain]
+  \titlepage
+\end{frame}
+
+% ------------------------- MUC TIEU BAI HOC -------------------------
+\begin{frame}{Hôm nay chúng ta cùng tìm hiểu}
+  \begin{enumerate}
+    \item \textbf{Học tăng cường là gì?} --- máy tính tự học qua thưởng/phạt.
+    \item \textbf{Hai ``phong cách học'':} Q-Learning và SARSA khác nhau ở đâu?
+    \item \textbf{Vì sao cùng thuật toán} lại hợp trò chơi này mà không hợp trò kia?
+    \item \textbf{Xem kết quả thật} và rút ra bài học.
+  \end{enumerate}
+  \vfill
+  \begin{center}
+    \small\itshape Mục tiêu: sau buổi này, mọi người hiểu được \emph{trực giác} đằng sau, không chỉ công thức.
+  \end{center}
+\end{frame}
+
+% =====================================================================
+\section{Trực giác}
+
+\begin{frame}{Học tăng cường là gì?}
+  \begin{columns}[c]
+    \begin{column}{0.58\textwidth}
+      \textbf{Định nghĩa:} một \emph{agent} (tác nhân) tương tác với \emph{môi trường}. Ở mỗi bước, agent chọn một \textbf{hành động}, rồi nhận lại \textbf{trạng thái mới} và một \textbf{phần thưởng}.
+      \vfill
+      \begin{itemize}
+        \item Mục tiêu: chọn hành động để \textbf{tổng phần thưởng} đạt lớn nhất.
+        \item Agent \textbf{tự học} từ tín hiệu thưởng/phạt --- không được lập trình sẵn luật, cũng không có ``đáp án đúng'' như học có giám sát.
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.42\textwidth}
+      \centering
+      \begin{tikzpicture}[>=Stealth, node distance=1.2cm]
+        \node[draw, rounded corners, fill=blue!15, minimum width=2.2cm] (a) {Agent};
+        \node[draw, rounded corners, fill=green!15, minimum width=2.2cm, below=1.6cm of a] (e) {Môi trường};
+        \draw[->, thick] (a) to[bend left=45] node[right, font=\scriptsize]{hành động $a$} (e);
+        \draw[->, thick] (e) to[bend left=45] node[left, font=\scriptsize]{$s'$, thưởng $r$} (a);
+      \end{tikzpicture}\\[4pt]
+      {\scriptsize Vòng lặp: hành động $\to$ nhận thưởng $\to$ học.}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% =====================================================================
+\section{Hai phong cách học}
+
+\begin{frame}{Q-Learning vs SARSA --- khác nhau ở \emph{một} điều duy nhất}
+  Cả hai học một bảng điểm $Q(s,a)$ (``đi nước này ở ô này tốt cỡ nào''). Chỉ khác ở \textbf{cách nhìn về nước đi kế tiếp}:
+  \vfill
+  \begin{columns}[T]
+    \begin{column}{0.5\textwidth}
+      \begin{block}{Q-Learning (off-policy)}
+        Học theo nước đi \textbf{tốt nhất có thể}.
+        \[ \max_{a'} Q(s',a') \]
+        \centering \small ``Lạc quan, mạo hiểm''
+      \end{block}
+    \end{column}
+    \begin{column}{0.5\textwidth}
+      \begin{block}{SARSA (on-policy)}
+        Học theo nước đi \textbf{thực sự sẽ đi}.
+        \[ Q(s',a') \]
+        \centering \small ``Thực tế, thận trọng''
+      \end{block}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Hệ quả: vì sao off-policy ``mạo hiểm'', on-policy ``an toàn''?}
+  \begin{columns}[T]
+    \begin{column}{0.5\textwidth}
+      \textbf{Q-Learning (off-policy)}
+      \begin{itemize}
+        \item Học chính sách \textbf{tham lam tối ưu}, coi như luôn thực thi hoàn hảo.
+        \item Trong môi trường ngẫu nhiên, có thể chọn đường tối ưu nhưng \textbf{đi sát vùng nguy hiểm}.
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.5\textwidth}
+      \textbf{SARSA (on-policy)}
+      \begin{itemize}
+        \item Học chính sách \textbf{đang thực sự chạy}, gồm cả các bước khám phá ngẫu nhiên.
+        \item Vì tính cả rủi ro đi lệch, nó \textbf{ưu tiên đường an toàn} hơn.
+      \end{itemize}
+    \end{column}
+  \end{columns}
+  \vfill
+  \begin{center}
+    \small Khác biệt này \textbf{rõ nhất ở môi trường ngẫu nhiên} (ví dụ FrozenLake trơn trượt).
+  \end{center}
+\end{frame}
+
+\begin{frame}{Hai kỹ thuật quan trọng khi huấn luyện}
+  \begin{block}{Chính sách $\epsilon$-greedy (cân bằng khám phá -- khai thác)}
+    Với xác suất $\epsilon$: chọn hành động \textbf{ngẫu nhiên} (khám phá). Ngược lại: chọn hành động \textbf{tốt nhất đã biết} (khai thác). Ta cho $\epsilon$ \textbf{giảm dần} $1.0 \to 0.05$: giai đoạn đầu ưu tiên khám phá, về sau ưu tiên khai thác.
+  \end{block}
+  \begin{block}{Reward shaping (định hình phần thưởng)}
+    Trên map lớn phần thưởng thưa, ta cộng thêm một \textbf{phần thưởng nhỏ mỗi khi tiến gần đích}. Nhờ đó agent có tín hiệu dẫn đường ở \emph{mọi} bước, thay vì chỉ nhận thưởng đúng lúc chạm đích $\Rightarrow$ học được trên map lớn.
+  \end{block}
+\end{frame}
+
+% =====================================================================
+\section{Hai sân chơi}
+
+\begin{frame}{Hai ``sân chơi'' để thử nghiệm}
+  \begin{columns}[T]
+    \begin{column}{0.5\textwidth}
+      \centering
+      \textbf{CartPole} --- giữ gậy thăng bằng\\[2pt]
+      \includegraphics[width=0.8\linewidth]{plots/env_cartpole.png}\\[4pt]
+      \footnotesize Thưởng \textbf{dày}: mỗi bước trụ được là $+1$. Trạng thái \textbf{liên tục}.
+    \end{column}
+    \begin{column}{0.5\textwidth}
+      \centering
+      \textbf{FrozenLake} --- đi tới quà, né hố\\[2pt]
+      \includegraphics[width=0.58\linewidth]{plots/env_frozenlake_8x8.png}\\[4pt]
+      \footnotesize Thưởng \textbf{thưa}: chỉ $+1$ ở đích. Trạng thái \textbf{rời rạc}.
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Bài học then chốt: ``sân chơi'' quyết định độ khó}
+  \centering
+  \small
+  \begin{tabular}{lll}
+    \toprule
+    \textbf{Yếu tố} & \textbf{CartPole} & \textbf{FrozenLake} \\
+    \midrule
+    Mật độ thưởng & Dày ($+1$/bước) & \textbf{Thưa} (chỉ ở đích) \\
+    Trạng thái & Liên tục $\Rightarrow$ rời rạc hóa & Rời rạc sẵn \\
+    Ngẫu nhiên & Gần tất định & Trơn trượt $\Rightarrow$ ngẫu nhiên \\
+    \midrule
+    \textbf{Thách thức chính} & \emph{Biểu diễn} trạng thái & \emph{Khám phá} (thưởng thưa) \\
+    \bottomrule
+  \end{tabular}
+  \vfill
+  \begin{center}
+  \normalsize $\Rightarrow$ Cùng thuật toán, nhưng \textbf{khó ở chỗ khác nhau}. Đây là lý do kết quả khác biệt!
+  \end{center}
+\end{frame}
+
+% =====================================================================
+\section{Kết quả}
+
+\begin{frame}{CartPole: thưởng dày $\Rightarrow$ Q-Learning tỏa sáng}
+  \begin{columns}[c]
+    \begin{column}{0.46\textwidth}
+      \scriptsize
+      \begin{tabular}{lccc}
+        \toprule
+        TT & $\epsilon$ & Max & Avg \\
+        \midrule
+        \textbf{Q-Learning} & \textbf{0.2} & \textbf{500} & 127.1 \\
+        SARSA & 0.2 & 332 & 101.7 \\
+        Q-Learning & 0.1 & 137 & 85.9 \\
+        SARSA & 0.1 & 175 & 128.6 \\
+        \bottomrule
+      \end{tabular}
+      \\[6pt]
+      \footnotesize $\epsilon=0.2$ tốt nhất: đạt \textbf{500}, hội tụ sớm nhất (1134 tập).
+    \end{column}
+    \begin{column}{0.54\textwidth}
+      \includegraphics[width=\linewidth]{plots/q_learning_vs_sarsa_epsilon_comparison.png}
+    \end{column}
+  \end{columns}
+  \vfill
+  \footnotesize \emph{Vì sao?} Thưởng có ở mỗi bước $\Rightarrow$ cách học ``mạo hiểm'' của Q-Learning phát huy tốt.
+\end{frame}
+
+\begin{frame}{FrozenLake $8\times8$ (dễ): cả hai đều học được}
+  \begin{columns}[c]
+    \begin{column}{0.32\textwidth}
+      \centering
+      \begin{tabular}{lc}
+        \toprule
+        TT & Tỉ lệ \\
+        \midrule
+        Q-Learning & 97\% \\
+        \textbf{SARSA} & \textbf{100\%} \\
+        \bottomrule
+      \end{tabular}
+      \\[8pt]
+      \footnotesize Demo: thắng \textbf{5/5}, mỗi lượt \textbf{đúng 8 bước} --- đường ngắn nhất!
+    \end{column}
+    \begin{column}{0.68\textwidth}
+      \includegraphics[width=\linewidth]{plots/compare_qlearning_vs_sarsa_custom_8x8.png}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{FrozenLake $4\times4$ trơn: khi ``an toàn'' có giá trị}
+  \begin{columns}[c]
+    \begin{column}{0.34\textwidth}
+      \centering
+      \begin{tabular}{lc}
+        \toprule
+        TT & Tỉ lệ \\
+        \midrule
+        Q-Learning & 52.6\% \\
+        SARSA & 47.0\% \\
+        \bottomrule
+      \end{tabular}
+      \\[8pt]
+      \footnotesize Trơn trượt $=$ ngẫu nhiên. Vì SARSA học theo chính sách \textbf{có tính cả rủi ro khám phá}, nó cho đường học \textbf{mượt và ổn định hơn}.
+    \end{column}
+    \begin{column}{0.66\textwidth}
+      \includegraphics[width=\linewidth]{plots/compare_qlearning_vs_sarsa_4x4.png}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{FrozenLake $24\times24$: khi thuật toán ``bó tay''}
+  \begin{columns}[c]
+    \begin{column}{0.4\textwidth}
+      \begin{alertblock}{Không có reward shaping}
+        Q-Learning thuần \textbf{kẹt $0\%$} suốt 30000 tập --- không mò nổi tới đích!
+      \end{alertblock}
+      \begin{exampleblock}{Có reward shaping}
+        \centering
+        \begin{tabular}{lc}
+          Q-Learning & 88.2\% \\
+          \textbf{SARSA} & \textbf{92.3\%} \\
+        \end{tabular}
+      \end{exampleblock}
+      \footnotesize \emph{Bài học:} map lớn + thưởng thưa $\Rightarrow$ \textbf{bắt buộc} phải có shaping.
+    \end{column}
+    \begin{column}{0.6\textwidth}
+      \includegraphics[width=\linewidth]{plots/process_24x24.png}\\
+      \footnotesize Thất bại phẳng $\sim 0\%$ $\to$ bất ngờ ``vỡ òa'' leo dốc.
+    \end{column}
+  \end{columns}
+\end{frame}
+
+\begin{frame}{Agent tự học ra đường đi như thế nào?}
+  \centering
+  \includegraphics[width=\linewidth]{plots/evolution_24x24.png}\\[4pt]
+  \footnotesize Từ ``kẹt'' tại điểm xuất phát $\to$ mò mẫm khám phá $\to$ tìm ra \textbf{đường tối ưu 28 bước} tới quà. Không ai dạy nó đường đi --- nó \textbf{tự học}!
+\end{frame}
+
+% =====================================================================
+\section{Bài học}
+
+\begin{frame}{Bài học rút ra}
+  \begin{enumerate}
+    \item \textbf{Học tăng cường} $=$ học qua thử--sai $+$ phần thưởng, \emph{không cần lập trình luật}.
+    \item \textbf{Q-Learning (off-policy):} mạo hiểm, học nhanh. \textbf{SARSA (on-policy):} an toàn, ổn định. Khác nhau chỉ ở \emph{một chi tiết}: nước đi tốt nhất vs nước đi thực tế.
+    \item \textbf{``Sân chơi'' quyết định:} thưởng dày (CartPole) dễ học; thưởng thưa + map lớn (FrozenLake $24\times24$) cần \textbf{reward shaping}.
+    \item \textbf{Không có thuật toán thắng tuyệt đối} --- chọn theo đặc điểm bài toán.
+  \end{enumerate}
+\end{frame}
+
+% ------------------------- HUONG PHAT TRIEN -------------------------
+\begin{frame}{Hướng phát triển: từ Q-Learning \& SARSA đi tiếp đâu?}
+  \footnotesize
+  Mỗi hướng phát triển sinh ra để \emph{khắc phục một hạn chế} cụ thể của hai thuật toán nền tảng:
+  \vspace{2pt}
+  \begin{tabular}{p{3.1cm} p{3.0cm} p{4.9cm}}
+    \toprule
+    \textbf{Hạn chế hiện tại} & \textbf{Phát triển thành} & \textbf{Ý tưởng cải tiến} \\
+    \midrule
+    Q dùng $\max$ (lạc quan), SARSA dùng 1 mẫu (nhiễu) & \textbf{Expected SARSA} & Lấy \emph{kỳ vọng} trên mọi nước đi $\Rightarrow$ ổn định hơn cả hai \\
+    Q hay \textbf{đánh giá quá cao} (thiên lệch của $\max$) & \textbf{Double Q-Learning} & Dùng \emph{2 bảng $Q$} để giảm thổi phồng giá trị \\
+    Bảng $Q$ + rời rạc hóa \textbf{không mở rộng nổi} & \textbf{Deep Q-Network} & Thay bảng bằng \emph{mạng nơ-ron}, chơi được game từ ảnh thô \\
+    $\epsilon$-greedy \textbf{mò mù} khi thưởng thưa & \textbf{UCB / Boltzmann} & Khám phá \emph{có định hướng}, ưu tiên chỗ chưa chắc chắn \\
+    \bottomrule
+  \end{tabular}
+  \vspace{4pt}
+  \begin{center}
+    \emph{Bước nhảy lớn:} từ ``học bảng giá trị'' sang \textbf{học thẳng chính sách} (Policy Gradient, Actor--Critic) --- xử lý được cả hành động liên tục.
+  \end{center}
+\end{frame}
+
+\begin{frame}[plain]
+  \centering
+  \vfill
+  {\Huge \textbf{Cảm ơn thầy/cô và các bạn!}}\\[1cm]
+  {\large Câu hỏi \& Thảo luận}\\[1cm]
+  {\normalsize Lê Minh Tuấn --- SE184475}
+  \vfill
+\end{frame}
+
+\end{document}
